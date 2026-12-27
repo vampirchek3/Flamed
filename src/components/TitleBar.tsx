@@ -68,10 +68,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       <div className="tb-left" data-tauri-drag-region>
         <img src="/flamed-logo.png" alt="Flamed" className="tb-logo" />
         <span className="tb-brand">Flamed</span>
-        <span className="tb-pill-winter">
-          <Icon name="ac_unit" size={12} />
-          Winter
-        </span>
       </div>
 
       <div className="tb-center" data-tauri-drag-region>

@@ -402,12 +402,24 @@ async function handleApi(req, res, url) {
       const spRes = await fetch(target.toString(), {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await spRes.json().catch(() => ({}));
       if (!spRes.ok) {
-        const err = new Error(data?.error?.message || `Spotify API ${spRes.status}`);
+        const rawText = await spRes.text().catch(() => '');
+        let message = `Spotify API ${spRes.status}`;
+        try {
+          const parsed = JSON.parse(rawText);
+          if (parsed?.error?.message) message = parsed.error.message;
+        } catch {
+          if (rawText.toLowerCase().includes('premium')) {
+            message = 'Для работы Spotify Web API у владельца приложения должна быть активная подписка Spotify Premium.';
+          } else if (rawText.trim()) {
+            message = rawText.trim().slice(0, 180);
+          }
+        }
+        const err = new Error(message);
         err.status = spRes.status;
         throw err;
       }
+      const data = await spRes.json().catch(() => ({}));
       const items = Array.isArray(data?.tracks?.items) ? data.tracks.items : [];
       return sendJson(res, 200, {
         tracks: items.map(normalizeSpotifyTrackServer).filter(Boolean),

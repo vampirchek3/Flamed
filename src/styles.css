@@ -594,7 +594,7 @@ button {
   margin-bottom: 12px;
 }
 
-.m3-track-card-art img {
+.m3-track-card-art > img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -602,7 +602,7 @@ button {
   transition: transform 360ms ease;
 }
 
-.m3-track-card:hover .m3-track-card-art img {
+.m3-track-card:hover .m3-track-card-art > img {
   transform: scale(1.04);
 }
 
@@ -2291,14 +2291,18 @@ button {
 .cmd-search-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 65;
+  z-index: 95;
   background: rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(4px);
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding-top: 18px;
+  padding-top: 22px;
   animation: fadeIn 140ms ease;
+}
+
+.flamed-app.has-titlebar .cmd-search-backdrop {
+  padding-top: 56px;
 }
 
 .cmd-search-bar {
@@ -4554,7 +4558,7 @@ button {
   background: var(--md-sys-color-surface-container-highest);
 }
 
-.playlist-card-art img {
+.playlist-card-art > img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -4606,9 +4610,11 @@ textarea,
 }
 
 .m3-provider-mini-icon {
-  width: 14px;
-  height: 14px;
-  object-fit: contain;
+  width: 14px !important;
+  height: 14px !important;
+  max-width: 14px !important;
+  max-height: 14px !important;
+  object-fit: contain !important;
   display: inline-block;
   vertical-align: middle;
   flex-shrink: 0;
@@ -4619,4 +4625,7 @@ textarea,
   align-items: center;
   justify-content: center;
   gap: 4px;
+  padding: 4px 7px;
+  width: auto;
+  height: auto;
 }
