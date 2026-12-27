@@ -1,4 +1,4 @@
-import type { Track } from '../../types/music';
+import type { RemotePlaylist, Track } from '../../types/music';
 import { apiUrl } from '../../utils/api';
 
 export const DEFAULT_SPOTIFY_CLIENT_ID = '7e60c247e7c14558b64ca859f6b38569';
@@ -222,6 +222,25 @@ export async function searchSpotify(query: string, _clientId: string, limit = 20
   if (!res.ok) {
     throw new Error((data as { error?: string }).error || `Spotify поиск ошибка (${res.status})`);
   }
+  return (data as { tracks?: Track[] }).tracks || [];
+}
+
+export async function searchSpotifyPlaylists(query: string, limit = 16): Promise<RemotePlaylist[]> {
+  if (!query.trim()) return [];
+  const res = await fetch(
+    apiUrl(`/api/spotify/playlists?q=${encodeURIComponent(query.trim())}&limit=${limit}`)
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return [];
+  return (data as { playlists?: RemotePlaylist[] }).playlists || [];
+}
+
+export async function getSpotifyPlaylistTracks(playlistId: string): Promise<Track[]> {
+  const res = await fetch(
+    apiUrl(`/api/spotify/playlist/${encodeURIComponent(playlistId)}/tracks`)
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return [];
   return (data as { tracks?: Track[] }).tracks || [];
 }
 

@@ -414,6 +414,86 @@ async function handleApi(req, res, url) {
       });
     }
 
+    if (url.pathname === '/api/spotify/playlists' && req.method === 'GET') {
+      const q = (url.searchParams.get('q') || '').trim();
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 16), 1), 30);
+      if (!q) return sendJson(res, 200, { playlists: [] });
+
+      const token = await getSpotifyAppToken();
+      const target = new URL('https://api.spotify.com/v1/search');
+      target.searchParams.set('type', 'playlist');
+      target.searchParams.set('q', q);
+      target.searchParams.set('limit', String(limit));
+
+      const spRes = await fetch(target.toString(), {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await spRes.json().catch(() => ({}));
+      if (!spRes.ok) return sendJson(res, 200, { playlists: [] });
+      const items = Array.isArray(data?.playlists?.items) ? data.playlists.items : [];
+      const playlists = items
+        .filter((p) => p && p.id)
+        .map((p) => ({
+          id: `sp_pl_${p.id}`,
+          nativeId: p.id,
+          provider: 'spotify',
+          title: p.name || 'Плейлист Spotify',
+          author: p.owner?.display_name || 'Spotify',
+          artwork: p.images?.[0]?.url || null,
+          trackCount: Number(p.tracks?.total || 0),
+          permalinkUrl: p.external_urls?.spotify || null,
+        }));
+      return sendJson(res, 200, { playlists });
+    }
+
+    if (url.pathname.startsWith('/api/spotify/playlist/') && url.pathname.endsWith('/tracks') && req.method === 'GET') {
+      const plId = decodeURIComponent(
+        url.pathname.replace('/api/spotify/playlist/', '').replace('/tracks', '').trim()
+      ).replace(/^sp_pl_/, '');
+      const token = await getSpotifyAppToken();
+      const spRes = await fetch(
+        `https://api.spotify.com/v1/playlists/${encodeURIComponent(plId)}/tracks?limit=40`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const data = await spRes.json().catch(() => ({}));
+      if (!spRes.ok) return sendJson(res, 200, { tracks: [] });
+      const items = Array.isArray(data?.items) ? data.items : [];
+      const tracks = items
+        .map((i) => i?.track)
+        .filter(Boolean)
+        .map(normalizeSpotifyTrackServer)
+        .filter(Boolean);
+      return sendJson(res, 200, { tracks });
+    }
+
+    if (url.pathname === '/api/soundcloud/playlists' && req.method === 'GET') {
+      const q = (url.searchParams.get('q') || '').trim();
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || 16), 1), 30);
+      if (!q) return sendJson(res, 200, { playlists: [] });
+      const data = await scFetch('/search/playlists', clientId, { q, limit, linked_partitioning: 1 });
+      const items = Array.isArray(data.collection) ? data.collection : [];
+      const playlists = items
+        .filter((p) => p && p.id)
+        .map((p) => ({
+          id: `sc_pl_${p.id}`,
+          nativeId: String(p.id),
+          provider: 'soundcloud',
+          title: p.title || 'Плейлист SoundCloud',
+          author: p.user?.username || 'SoundCloud',
+          artwork:
+            upgradeArtworkUrl(p.artwork_url) ||
+            upgradeArtworkUrl(p.tracks?.[0]?.artwork_url) ||
+            upgradeArtworkUrl(p.user?.avatar_url) ||
+            null,
+          trackCount: Number(p.track_count || (Array.isArray(p.tracks) ? p.tracks.length : 0)),
+          permalinkUrl: p.permalink_url || null,
+          tracks: Array.isArray(p.tracks)
+            ? p.tracks.filter((t) => t && t.kind === 'track' && t.streamable !== false).map(normalizeTrack).filter(Boolean)
+            : [],
+        }));
+      return sendJson(res, 200, { playlists });
+    }
+
     // ============ AUTHENTICATION ENDPOINTS ============
     if (url.pathname === '/api/auth/register' && req.method === 'POST') {
       const body = await readRequestBody(req);
@@ -462,6 +542,24 @@ async function handleApi(req, res, url) {
         token,
         user: sanitizeUser(user),
         data: user.data,
+      });
+    }
+
+    // ============ PUBLIC USER PROFILE ============
+    if (url.pathname.startsWith('/api/users/') && url.pathname.endsWith('/public') && req.method === 'GET') {
+      const session = getAuthSession(req);
+      if (!session) return sendJson(res, 401, { error: 'Не авторизован' });
+      const targetId = decodeURIComponent(
+        url.pathname.replace('/api/users/', '').replace('/public', '').trim()
+      );
+      const target = session.users.find((u) => u.id === targetId);
+      if (!target) return sendJson(res, 404, { error: 'Пользователь не найден' });
+      const pub = sanitizeUser(target);
+      delete pub.email;
+      return sendJson(res, 200, {
+        user: { ...pub, email: '' },
+        likes: Array.isArray(target.data?.likes) ? target.data.likes.slice(0, 60) : [],
+        recent: Array.isArray(target.data?.recent) ? target.data.recent.slice(0, 40) : [],
       });
     }
 
@@ -645,6 +743,37 @@ async function handleApi(req, res, url) {
       keys.push(entry);
       writeJsonFile(PLUS_KEYS_FILE, keys);
       return sendJson(res, 201, { ok: true, key: entry });
+    }
+
+    if (url.pathname.startsWith('/api/admin/plus-keys/') && req.method === 'DELETE') {
+      const session = getAuthSession(req);
+      if (!session) return sendJson(res, 401, { error: 'Не авторизован' });
+      if (!isUserAdmin(session.user)) {
+        return sendJson(res, 403, { error: 'Доступ только для администратора' });
+      }
+      const keyId = decodeURIComponent(url.pathname.replace('/api/admin/plus-keys/', '').trim());
+      const keys = readJsonFile(PLUS_KEYS_FILE, []);
+      const next = keys.filter((k) => k.id !== keyId);
+      writeJsonFile(PLUS_KEYS_FILE, next);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (url.pathname === '/api/admin/chat' && req.method === 'DELETE') {
+      const session = getAuthSession(req);
+      if (!session) return sendJson(res, 401, { error: 'Не авторизован' });
+      if (!isUserAdmin(session.user)) {
+        return sendJson(res, 403, { error: 'Доступ только для администратора' });
+      }
+      writeJsonFile(CHAT_FILE, [
+        {
+          id: crypto.randomUUID(),
+          author: 'Flamed',
+          avatarColor: '#5FB8FF',
+          text: 'Чат очищен администратором.',
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      return sendJson(res, 200, { ok: true });
     }
 
     if (url.pathname.startsWith('/api/admin/users/') && url.pathname.endsWith('/toggle-plus') && req.method === 'POST') {

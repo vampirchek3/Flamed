@@ -7,6 +7,7 @@ interface ListenersLeaderboardProps {
   currentUser: AuthUser | null;
   myPlays: number;
   myLikes: number;
+  onOpenUser?: (userId: string) => void;
 }
 
 function pluralPlays(n: number): string {
@@ -28,6 +29,7 @@ export const ListenersLeaderboard: React.FC<ListenersLeaderboardProps> = ({
   currentUser,
   myPlays,
   myLikes,
+  onOpenUser,
 }) => {
   const allTimeList = useMemo(() => {
     return [...listeners].sort((a, b) => b.plays - a.plays || b.likes - a.likes);
@@ -42,10 +44,20 @@ export const ListenersLeaderboard: React.FC<ListenersLeaderboardProps> = ({
       .sort((a, b) => b.monthlyPlays - a.monthlyPlays);
   }, [listeners]);
 
-  // Starting rank is 10000 when a user has 0 plays & 0 likes
-  const myAllTimeRank = Math.max(1, 10000 - myPlays * 12 - myLikes * 25);
-  const myMonthlyRank = Math.max(1, 10000 - myPlays * 18 - myLikes * 30);
-  const myMonthlyPlays = Math.max(0, Math.round(myPlays * 0.55 + myLikes * 0.4));
+  // Use actual position in leaderboard when present; fallback to 10000 only if unranked
+  const myAllTimeIndex = currentUser
+    ? allTimeList.findIndex((u) => u.id === currentUser.id)
+    : -1;
+  const myMonthlyIndex = currentUser
+    ? monthlyList.findIndex((u) => u.id === currentUser.id)
+    : -1;
+
+  const myAllTimeRank = myAllTimeIndex >= 0 ? myAllTimeIndex + 1 : 10000;
+  const myMonthlyRank = myMonthlyIndex >= 0 ? myMonthlyIndex + 1 : 10000;
+  const myMonthlyPlays =
+    myMonthlyIndex >= 0
+      ? monthlyList[myMonthlyIndex].monthlyPlays
+      : Math.max(0, Math.round(myPlays * 0.55 + myLikes * 0.4));
 
   const renderAvatar = (name: string, color: string, url?: string) => (
     <span
@@ -86,7 +98,13 @@ export const ListenersLeaderboard: React.FC<ListenersLeaderboardProps> = ({
       <div className="lb-card">
         {rows.length > 0 ? (
           rows.slice(0, 10).map((row, idx) => (
-            <div key={row.id} className="lb-row">
+            <div
+              key={row.id}
+              className="lb-row"
+              style={{ cursor: onOpenUser ? 'pointer' : 'default' }}
+              onClick={() => onOpenUser?.(row.id)}
+              title={`Открыть профиль ${row.name}`}
+            >
               <span className="lb-rank">{idx + 1}</span>
               {renderAvatar(row.name, row.avatarColor, row.avatarUrl)}
               <div className="lb-info">
@@ -107,7 +125,12 @@ export const ListenersLeaderboard: React.FC<ListenersLeaderboardProps> = ({
         )}
 
         {currentUser && (
-          <div className="lb-row lb-me-row">
+          <div
+            className="lb-row lb-me-row"
+            style={{ cursor: onOpenUser ? 'pointer' : 'default' }}
+            onClick={() => onOpenUser?.(currentUser.id)}
+            title="Открыть свой профиль"
+          >
             <span className="lb-rank lb-rank-me">{myRank.toLocaleString('ru-RU')}</span>
             {renderAvatar(currentUser.name, currentUser.avatarColor, currentUser.avatarUrl)}
             <div className="lb-info">

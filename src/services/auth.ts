@@ -47,16 +47,26 @@ const TOKEN_KEY = 'flamed_auth_token';
 
 export function getStoredToken(): string | null {
   try {
-    return localStorage.getItem(TOKEN_KEY);
+    return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
   } catch {
     return null;
   }
 }
 
-export function setStoredToken(token: string | null): void {
+export function setStoredToken(token: string | null, remember = true): void {
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token);
-    else localStorage.removeItem(TOKEN_KEY);
+    if (token) {
+      if (remember) {
+        localStorage.setItem(TOKEN_KEY, token);
+        sessionStorage.removeItem(TOKEN_KEY);
+      } else {
+        sessionStorage.setItem(TOKEN_KEY, token);
+        localStorage.removeItem(TOKEN_KEY);
+      }
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(TOKEN_KEY);
+    }
   } catch {
     // ignore
   }
@@ -81,7 +91,8 @@ async function authRequest<T>(path: string, options: RequestInit = {}): Promise<
 export async function registerAccount(
   email: string,
   password: string,
-  confirmPassword: string
+  confirmPassword: string,
+  remember = true
 ): Promise<{ token: string; user: AuthUser; data: SyncedUserData }> {
   const result = await authRequest<{ token: string; user: AuthUser; data: SyncedUserData }>(
     '/api/auth/register',
@@ -90,13 +101,14 @@ export async function registerAccount(
       body: JSON.stringify({ email, password, confirmPassword }),
     }
   );
-  setStoredToken(result.token);
+  setStoredToken(result.token, remember);
   return result;
 }
 
 export async function loginAccount(
   email: string,
-  password: string
+  password: string,
+  remember = true
 ): Promise<{ token: string; user: AuthUser; data: SyncedUserData }> {
   const result = await authRequest<{ token: string; user: AuthUser; data: SyncedUserData }>(
     '/api/auth/login',
@@ -105,7 +117,7 @@ export async function loginAccount(
       body: JSON.stringify({ email, password }),
     }
   );
-  setStoredToken(result.token);
+  setStoredToken(result.token, remember);
   return result;
 }
 
@@ -210,6 +222,16 @@ export async function toggleUserPlusAdmin(userId: string): Promise<{ ok: boolean
   );
 }
 
+export async function deleteAdminPlusKey(keyId: string): Promise<void> {
+  await authRequest(`/api/admin/plus-keys/${encodeURIComponent(keyId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function clearAdminChat(): Promise<void> {
+  await authRequest('/api/admin/chat', { method: 'DELETE' });
+}
+
 export async function toggleUserPlus(active: boolean): Promise<{ ok: boolean; user: AuthUser }> {
   return authRequest<{ ok: boolean; user: AuthUser }>('/api/user/plus', {
     method: 'POST',
@@ -250,6 +272,14 @@ export async function fetchSocialOverview(): Promise<{
   messages: ChatMessage[];
 }> {
   return authRequest('/api/social/overview');
+}
+
+export async function fetchPublicProfile(userId: string): Promise<{
+  user: AuthUser;
+  likes: Track[];
+  recent: Track[];
+}> {
+  return authRequest(`/api/users/${encodeURIComponent(userId)}/public`);
 }
 
 export async function sendChatMessage(text: string): Promise<{ message: ChatMessage }> {

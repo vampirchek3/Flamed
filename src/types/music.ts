@@ -35,6 +35,27 @@ export interface UserPlaylist {
   createdAt: string;
 }
 
+export interface RemotePlaylist {
+  id: string;
+  nativeId: string;
+  provider: ProviderId;
+  title: string;
+  author: string;
+  artwork: string | null;
+  trackCount: number;
+  permalinkUrl?: string | null;
+  tracks?: Track[];
+}
+
+export type SearchCategory =
+  | 'all'
+  | 'tracks'
+  | 'artists'
+  | 'albums'
+  | 'playlists'
+  | 'genres'
+  | 'lyrics';
+
 export type NavTab = 'home' | 'search' | 'library' | 'social' | 'profile' | 'sources' | 'admin';
 
 export type RepeatMode = 'off' | 'all' | 'one';

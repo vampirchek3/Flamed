@@ -19,6 +19,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,10 +35,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setLoading(true);
     try {
       if (mode === 'register') {
-        const res = await registerAccount(email, password, confirmPassword);
+        const res = await registerAccount(email, password, confirmPassword, rememberMe);
         onSuccess(res.user, res.data, true);
       } else {
-        const res = await loginAccount(email, password);
+        const res = await loginAccount(email, password, rememberMe);
         onSuccess(res.user, res.data, false);
       }
       onClose?.();
@@ -163,6 +164,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               />
             </div>
           )}
+
+          <label className="m3-remember-row">
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+            />
+            <span className="m3-remember-box">
+              {rememberMe && <Icon name="check" size={14} />}
+            </span>
+            <span>Запомнить меня</span>
+          </label>
 
           {error && <div className="m3-error-banner">{error}</div>}
 

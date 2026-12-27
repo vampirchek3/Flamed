@@ -1,4 +1,4 @@
-import type { Track } from '../../types/music';
+import type { RemotePlaylist, Track } from '../../types/music';
 import { apiUrl } from '../../utils/api';
 
 export const DEFAULT_SOUNDCLOUD_CLIENT_ID = 'QhVEWrrJKvW4uSU5u5EoI0FTXYUGzy5k';
@@ -43,6 +43,19 @@ export async function searchSoundCloud(
     clientId
   );
   return data.tracks || [];
+}
+
+export async function searchSoundCloudPlaylists(
+  query: string,
+  clientId?: string,
+  limit = 16
+): Promise<RemotePlaylist[]> {
+  if (!query.trim()) return [];
+  const data = await fetchJson<{ playlists: RemotePlaylist[] }>(
+    `/api/soundcloud/playlists?q=${encodeURIComponent(query.trim())}&limit=${limit}`,
+    clientId
+  );
+  return data.playlists || [];
 }
 
 export async function getSoundCloudTrending(

@@ -7,6 +7,7 @@ import { TrackRow } from './TrackRow';
 
 interface ProfileViewProps {
   user: AuthUser;
+  isOwnProfile?: boolean;
   likedTracks: Track[];
   recentTracks: Track[];
   currentTrack: Track | null;
@@ -16,10 +17,12 @@ interface ProfileViewProps {
   onToggleLike: (track: Track) => void;
   onAddToQueue: (track: Track) => void;
   onOpenSettings: () => void;
+  onBack?: () => void;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   user,
+  isOwnProfile = true,
   likedTracks,
   recentTracks,
   currentTrack,
@@ -29,6 +32,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onToggleLike,
   onAddToQueue,
   onOpenSettings,
+  onBack,
 }) => {
   const combined = useMemo(() => {
     const map = new Map<string, Track>();
@@ -114,11 +118,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               {user.status ? ` · ${user.status}` : ''}
             </div>
 
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14 }}>
-              <button className="m3-btn-filled" style={{ height: 38, padding: '0 18px' }} onClick={onOpenSettings}>
-                <Icon name="edit" size={17} />
-                Настроить
-              </button>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', marginTop: 14, flexWrap: 'wrap' }}>
+              {!isOwnProfile && onBack && (
+                <button className="m3-btn-tonal" style={{ height: 38, padding: '0 16px' }} onClick={onBack}>
+                  <Icon name="arrow_back" size={17} />
+                  Назад
+                </button>
+              )}
+              {isOwnProfile && (
+                <button className="m3-btn-filled" style={{ height: 38, padding: '0 18px' }} onClick={onOpenSettings}>
+                  <Icon name="edit" size={17} />
+                  Настроить
+                </button>
+              )}
             </div>
 
             {user.bio && <p className="profile-hero-bio">{user.bio}</p>}

@@ -36,6 +36,11 @@ interface SettingsViewProps {
   dynamicColorEnabled: boolean;
   snowEnabled: boolean;
   wavyBarEnabled: boolean;
+  animationsEnabled: boolean;
+  bgImageUrl: string;
+  bgBlur: number;
+  bgOpacity: number;
+  playbackRate: number;
   autoplayEnabled: boolean;
   spotifyBridgeEnabled: boolean;
   volume: number;
@@ -47,6 +52,11 @@ interface SettingsViewProps {
   onDynamicColor: (v: boolean) => void;
   onSnow: (v: boolean) => void;
   onWavyBar: (v: boolean) => void;
+  onAnimations: (v: boolean) => void;
+  onBgImageUrl: (url: string) => void;
+  onBgBlur: (v: number) => void;
+  onBgOpacity: (v: number) => void;
+  onPlaybackRate: (v: number) => void;
   onAutoplay: (v: boolean) => void;
   onSpotifyBridge: (v: boolean) => void;
   onVolumeChange: (v: number) => void;
@@ -66,6 +76,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   dynamicColorEnabled,
   snowEnabled,
   wavyBarEnabled,
+  animationsEnabled,
+  bgImageUrl,
+  bgBlur,
+  bgOpacity,
+  playbackRate,
   autoplayEnabled,
   spotifyBridgeEnabled,
   volume,
@@ -77,6 +92,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onDynamicColor,
   onSnow,
   onWavyBar,
+  onAnimations,
+  onBgImageUrl,
+  onBgBlur,
+  onBgOpacity,
+  onPlaybackRate,
   onAutoplay,
   onSpotifyBridge,
   onVolumeChange,
@@ -91,6 +111,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [promoCode, setPromoCode] = useState('');
   const [promoError, setPromoError] = useState<string | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<'1m' | '3m' | '1y'>('1m');
+  const bgFileRef = React.useRef<HTMLInputElement | null>(null);
+
+  const handleBgFile = (file: File | undefined) => {
+    if (!file || (!file.type.startsWith('image/') && file.type !== 'image/gif')) return;
+    if (file.size > 4_000_000) {
+      onToast('Файл слишком большой (макс. 4 МБ). Можно вставить ссылку URL.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        onBgImageUrl(reader.result);
+        onToast('Фон приложения обновлён!');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const accountItems: Array<{ id: SettingsSection; label: string; icon: string }> = [
     { id: 'profile', label: 'Профиль', icon: 'person' },
@@ -359,6 +396,103 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         {section === 'appearance' && (
           <div className="m3-section">
             <h1 className="settings-title">Оформление</h1>
+
+            {/* Custom App Background Image / GIF */}
+            <div className="m3-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 15 }}>Фон приложения (картинка или GIF)</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--md-sys-color-on-surface-variant)' }}>
+                    Загрузи свой файл (.png, .jpg, .webp, .gif) или вставь прямую ссылку
+                  </div>
+                </div>
+                {bgImageUrl && (
+                  <button
+                    className="m3-btn-outlined"
+                    style={{ height: 34, padding: '0 14px', fontSize: 12.5 }}
+                    onClick={() => {
+                      onBgImageUrl('');
+                      onToast('Фон сброшен');
+                    }}
+                  >
+                    Сбросить
+                  </button>
+                )}
+              </div>
+
+              <input
+                ref={bgFileRef}
+                type="file"
+                accept="image/*,.gif"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  handleBgFile(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+
+              {bgImageUrl && (
+                <div
+                  className="bg-settings-preview"
+                  style={{
+                    backgroundImage: `url(${bgImageUrl})`,
+                    filter: `blur(${Math.min(bgBlur, 6)}px)`,
+                    opacity: Math.max(0.15, bgOpacity),
+                  }}
+                />
+              )}
+
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button className="m3-btn-tonal" onClick={() => bgFileRef.current?.click()}>
+                  <Icon name="upload_file" size={18} />
+                  Загрузить фото / GIF
+                </button>
+                <input
+                  type="url"
+                  className="m3-input"
+                  style={{ flex: 1, minWidth: 200 }}
+                  placeholder="https://example.com/background.gif"
+                  value={bgImageUrl.startsWith('data:') ? '' : bgImageUrl}
+                  onChange={(e) => onBgImageUrl(e.target.value.trim())}
+                />
+              </div>
+
+              <div className="bg-sliders-grid">
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 6 }}>
+                    <span>Размытие</span>
+                    <strong>{bgBlur}px</strong>
+                  </div>
+                  <input
+                    type="range"
+                    className="m3-m3-slider"
+                    min={0}
+                    max={24}
+                    step={1}
+                    value={bgBlur}
+                    onChange={(e) => onBgBlur(Number(e.target.value))}
+                    style={{ ['--slider-pct' as string]: `${(bgBlur / 24) * 100}%` }}
+                  />
+                </div>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, marginBottom: 6 }}>
+                    <span>Прозрачность фона</span>
+                    <strong>{Math.round(bgOpacity * 100)}%</strong>
+                  </div>
+                  <input
+                    type="range"
+                    className="m3-m3-slider"
+                    min={0.05}
+                    max={0.85}
+                    step={0.05}
+                    value={bgOpacity}
+                    onChange={(e) => onBgOpacity(Number(e.target.value))}
+                    style={{ ['--slider-pct' as string]: `${((bgOpacity - 0.05) / 0.8) * 100}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="m3-card">
               <div className="m3-switch-row">
                 <div>
@@ -368,6 +502,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                 </div>
                 <button className={`m3-switch ${snowEnabled ? 'on' : ''}`} onClick={() => onSnow(!snowEnabled)}>
+                  <span className="m3-switch-thumb" />
+                </button>
+              </div>
+
+              <div className="m3-switch-row">
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>Плавные анимации интерфейса</div>
+                  <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
+                    Отключи для максимальной экономии ресурсов
+                  </div>
+                </div>
+                <button className={`m3-switch ${animationsEnabled ? 'on' : ''}`} onClick={() => onAnimations(!animationsEnabled)}>
                   <span className="m3-switch-thumb" />
                 </button>
               </div>
@@ -443,6 +589,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   showPercent
                   wide
                 />
+              </div>
+
+              <div>
+                <span className="m3-field-label">Скорость воспроизведения</span>
+                <div className="m3-chips-row">
+                  {[0.75, 0.9, 1, 1.25, 1.5, 2].map((rate) => (
+                    <button
+                      key={rate}
+                      className={`m3-chip ${playbackRate === rate ? 'selected' : ''}`}
+                      onClick={() => onPlaybackRate(rate)}
+                    >
+                      {rate === 1 ? '1x (Обычная)' : `${rate}x`}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="m3-switch-row">

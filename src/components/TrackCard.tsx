@@ -51,7 +51,15 @@ export const TrackCard: React.FC<TrackCardProps> = ({
           style={{ ['--badge-color' as string]: provider.color }}
           title={provider.name}
         >
-          {provider.short}
+          {track.provider === 'soundcloud' || track.provider === 'spotify' ? (
+            <img
+              src={track.provider === 'soundcloud' ? '/soundcloud-icon.png' : '/spotify-icon.png'}
+              alt={provider.name}
+              className="m3-provider-mini-icon"
+            />
+          ) : (
+            provider.short
+          )}
         </span>
 
         <button

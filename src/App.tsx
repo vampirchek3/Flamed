@@ -9,16 +9,20 @@ import { ProfileSettingsCard } from './components/ProfileSettingsCard';
 import { ProfileView } from './components/ProfileView';
 import { SettingsView } from './components/SettingsView';
 import { Snowfall } from './components/Snowfall';
+import { TitleBar } from './components/TitleBar';
 import { TrackCard } from './components/TrackCard';
 import { TrackRow } from './components/TrackRow';
 import { VolumeControl } from './components/VolumeControl';
 import { WavyProgressBar } from './components/WavyProgressBar';
 import {
+  clearAdminChat,
   createAdminPlusKey,
+  deleteAdminPlusKey,
   deleteAdminUser,
   fetchAdminOverview,
   fetchAdminPlusKeys,
   fetchCurrentUser,
+  fetchPublicProfile,
   fetchSocialOverview,
   logoutAccount,
   sendChatMessage,
@@ -37,17 +41,20 @@ import {
   resolveSoundCloudStream,
   resolveSoundCloudUrl,
   searchSoundCloud,
+  searchSoundCloudPlaylists,
   verifySoundCloudClientId,
 } from './services/providers/soundcloud';
 import {
   DEFAULT_SPOTIFY_CLIENT_ID,
   disconnectSpotify,
+  getSpotifyPlaylistTracks,
   getSpotifyProfile,
   getSpotifyRedirectUri,
   getSpotifySavedTracks,
   handleSpotifyCallback,
   isSpotifyConnected,
   searchSpotify,
+  searchSpotifyPlaylists,
   SPOTIFY_SETUP_STEPS,
   startSpotifyLogin,
   type SpotifyProfile,
@@ -62,7 +69,9 @@ import {
   PROVIDER_META,
   type NavTab,
   type ProviderId,
+  type RemotePlaylist,
   type RepeatMode,
+  type SearchCategory,
   type Track,
 } from './types/music';
 import { formatTime, getGreeting } from './utils/format';
@@ -150,10 +159,16 @@ export default function App() {
 
   // Account & Admin state
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [viewingProfile, setViewingProfile] = useState<{
+    user: AuthUser;
+    likes: Track[];
+    recent: Track[];
+  } | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [adminData, setAdminData] = useState<AdminOverview | null>(null);
   const [adminPlusKeys, setAdminPlusKeys] = useState<PlusKeyEntry[]>([]);
+  const [adminUserSearch, setAdminUserSearch] = useState('');
   const [newKeyDays, setNewKeyDays] = useState(30);
   const [loadingAdmin, setLoadingAdmin] = useState(false);
 
@@ -184,6 +199,21 @@ export default function App() {
   const [snowEnabled, setSnowEnabled] = useState<boolean>(() =>
     readStorage<boolean>('flamed_snow_enabled', true)
   );
+  const [animationsEnabled, setAnimationsEnabled] = useState<boolean>(() =>
+    readStorage<boolean>('flamed_animations_enabled', true)
+  );
+  const [bgImageUrl, setBgImageUrl] = useState<string>(() =>
+    readStorage<string>('flamed_bg_image_url', '')
+  );
+  const [bgBlur, setBgBlur] = useState<number>(() =>
+    readStorage<number>('flamed_bg_blur', 8)
+  );
+  const [bgOpacity, setBgOpacity] = useState<number>(() =>
+    readStorage<number>('flamed_bg_opacity', 0.35)
+  );
+  const [playbackRate, setPlaybackRate] = useState<number>(() =>
+    readStorage<number>('flamed_playback_rate', 1)
+  );
   const [extractedHex, setExtractedHex] = useState<string | null>(null);
 
   // Provider configuration
@@ -209,7 +239,9 @@ export default function App() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchPlatform, setSearchPlatform] = useState<'all' | ProviderId>('all');
+  const [searchCategory, setSearchCategory] = useState<SearchCategory>('all');
   const [searchResults, setSearchResults] = useState<Track[]>([]);
+  const [playlistResults, setPlaylistResults] = useState<RemotePlaylist[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
 
@@ -263,6 +295,16 @@ export default function App() {
   useEffect(() => writeStorage(STORAGE_KEYS.autoplay, autoplayEnabled), [autoplayEnabled]);
   useEffect(() => writeStorage(STORAGE_KEYS.spotifyBridge, spotifyBridgeEnabled), [spotifyBridgeEnabled]);
   useEffect(() => writeStorage('flamed_snow_enabled', snowEnabled), [snowEnabled]);
+  useEffect(() => writeStorage('flamed_animations_enabled', animationsEnabled), [animationsEnabled]);
+  useEffect(() => writeStorage('flamed_bg_image_url', bgImageUrl), [bgImageUrl]);
+  useEffect(() => writeStorage('flamed_bg_blur', bgBlur), [bgBlur]);
+  useEffect(() => writeStorage('flamed_bg_opacity', bgOpacity), [bgOpacity]);
+  useEffect(() => writeStorage('flamed_playback_rate', playbackRate), [playbackRate]);
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate, currentTrack?.id]);
   useEffect(() => writeStorage(STORAGE_KEYS.volume, volume), [volume]);
   useEffect(() => writeStorage(STORAGE_KEYS.scClientId, scClientId), [scClientId]);
   useEffect(() => writeStorage(STORAGE_KEYS.spotifyClientId, spotifyClientId), [spotifyClientId]);
@@ -517,6 +559,21 @@ export default function App() {
           }
         }
 
+        // Fetch SoundCloud & Spotify playlists in parallel when relevant
+        if (searchCategory === 'all' || searchCategory === 'playlists' || searchCategory === 'albums') {
+          const plPromises: Promise<RemotePlaylist[]>[] = [];
+          if (searchPlatform === 'all' || searchPlatform === 'soundcloud') {
+            plPromises.push(searchSoundCloudPlaylists(q, scClientId, 12).catch(() => []));
+          }
+          if (searchPlatform === 'all' || searchPlatform === 'spotify') {
+            plPromises.push(searchSpotifyPlaylists(q, 12).catch(() => []));
+          }
+          const plChunks = await Promise.all(plPromises);
+          setPlaylistResults(plChunks.flat());
+        } else {
+          setPlaylistResults([]);
+        }
+
         setSearchResults(results);
         if (results.length === 0 && errors.length > 0) {
           setSearchError(errors[0]);
@@ -529,7 +586,7 @@ export default function App() {
     }, 380);
 
     return () => window.clearTimeout(timer);
-  }, [searchQuery, searchPlatform, scClientId, spotifyClientId, spotifyConnected, localTracks]);
+  }, [searchQuery, searchPlatform, searchCategory, scClientId, spotifyClientId, spotifyConnected, localTracks]);
 
   const destroyHls = useCallback(() => {
     if (hlsRef.current) {
@@ -1029,8 +1086,32 @@ export default function App() {
 
   const userInitial = user ? user.name.trim().charAt(0).toUpperCase() : '?';
 
+  const isDesktop =
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'tauri:' ||
+      window.location.hostname === 'tauri.localhost' ||
+      '__TAURI_INTERNALS__' in window ||
+      '__TAURI__' in window);
+
   return (
-    <div className="flamed-app">
+    <div className={`flamed-app ${isDesktop ? 'has-titlebar' : ''} ${!animationsEnabled ? 'no-animations' : ''}`}>
+      {bgImageUrl && (
+        <div
+          className="custom-bg-layer"
+          style={{
+            backgroundImage: `url(${bgImageUrl})`,
+            filter: `blur(${bgBlur}px)`,
+            opacity: bgOpacity,
+          }}
+          aria-hidden="true"
+        />
+      )}
+      <TitleBar
+        currentTrackTitle={currentTrack?.title}
+        currentTrackArtist={currentTrack?.artist}
+        isPlaying={isPlaying}
+        onOpenSearch={() => setShowCmdSearch(true)}
+      />
       <Snowfall enabled={snowEnabled} />
       <audio ref={audioRef} preload="metadata" />
       <input
@@ -1114,7 +1195,10 @@ export default function App() {
                 overflow: 'hidden',
                 padding: 0,
               }}
-              onClick={() => setActiveTab('profile')}
+              onClick={() => {
+                setViewingProfile(null);
+                setActiveTab('profile');
+              }}
               title={`Профиль: ${user.name}`}
             >
               {user.avatarUrl ? (
@@ -1466,6 +1550,26 @@ export default function App() {
               )}
             </div>
 
+            <div className="search-cat-tabs">
+              {[
+                { id: 'all', label: 'Все' },
+                { id: 'tracks', label: 'Треки' },
+                { id: 'artists', label: 'Артисты' },
+                { id: 'albums', label: 'Альбомы' },
+                { id: 'playlists', label: 'Плейлисты' },
+                { id: 'genres', label: 'Жанры' },
+                { id: 'lyrics', label: 'По тексту' },
+              ].map((cat) => (
+                <button
+                  key={cat.id}
+                  className={`search-cat-btn ${searchCategory === cat.id ? 'active' : ''}`}
+                  onClick={() => setSearchCategory(cat.id as SearchCategory)}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+
             <div className="m3-chips-row">
               {[
                 { id: 'all', label: 'Все площадки', color: 'var(--md-sys-color-primary)' },
@@ -1482,7 +1586,15 @@ export default function App() {
                   className={`m3-chip ${searchPlatform === p.id ? 'selected' : ''}`}
                   onClick={() => setSearchPlatform(p.id as 'all' | ProviderId)}
                 >
-                  <span className="m3-chip-dot" style={{ backgroundColor: p.color }} />
+                  {p.id === 'soundcloud' || p.id === 'spotify' ? (
+                    <img
+                      src={p.id === 'soundcloud' ? '/soundcloud-icon.png' : '/spotify-icon.png'}
+                      alt={p.label}
+                      className="m3-provider-mini-icon"
+                    />
+                  ) : (
+                    <span className="m3-chip-dot" style={{ backgroundColor: p.color }} />
+                  )}
                   {p.label}
                 </button>
               ))}
@@ -1507,21 +1619,130 @@ export default function App() {
                   ))}
                 </div>
               </div>
-            ) : searchResults.length > 0 ? (
-              <div className="m3-tracks-list">
-                {searchResults.map((track, idx) => (
-                  <TrackRow
-                    key={track.id}
-                    track={track}
-                    index={idx}
-                    isActive={currentTrack?.id === track.id}
-                    isPlaying={isPlaying}
-                    isLiked={likedIds.has(track.id)}
-                    onPlay={() => playTrackFromList(track, searchResults)}
-                    onToggleLike={() => handleToggleLike(track)}
-                    onAddToQueue={() => handleAddToQueue(track)}
-                  />
+            ) : (searchCategory === 'playlists' || searchCategory === 'albums') && playlistResults.length > 0 ? (
+              <div className="playlists-grid">
+                {playlistResults.map((pl) => (
+                  <div
+                    key={pl.id}
+                    className="playlist-card"
+                    onClick={async () => {
+                      let tracks = pl.tracks || [];
+                      if (tracks.length === 0 && pl.provider === 'spotify') {
+                        showToast(`Загружаем плейлист «${pl.title}»...`);
+                        tracks = await getSpotifyPlaylistTracks(pl.nativeId);
+                      } else if (tracks.length === 0 && pl.permalinkUrl) {
+                        showToast(`Загружаем плейлист «${pl.title}»...`);
+                        const resolved = await resolveSoundCloudUrl(pl.permalinkUrl, scClientId);
+                        tracks = resolved.tracks || [];
+                      }
+                      if (tracks.length > 0) {
+                        setQueue(tracks);
+                        setQueueIndex(0);
+                        startPlayback(tracks[0]);
+                        showToast(`Играет плейлист: ${pl.title} (${tracks.length})`);
+                      } else {
+                        showToast('В плейлисте нет доступных треков');
+                      }
+                    }}
+                  >
+                    <div className="playlist-card-art">
+                      {pl.artwork ? (
+                        <img src={pl.artwork} alt={pl.title} loading="lazy" />
+                      ) : (
+                        <div className="m3-art-placeholder">
+                          <Icon name="queue_music" size={34} />
+                        </div>
+                      )}
+                      <span
+                        className="m3-provider-badge"
+                        style={{ ['--badge-color' as string]: PROVIDER_META[pl.provider].color }}
+                      >
+                        {PROVIDER_META[pl.provider].short}
+                      </span>
+                    </div>
+                    <div>
+                      <h3 className="playlist-card-title">{pl.title}</h3>
+                      <p className="playlist-card-sub">
+                        {pl.author} · {pl.trackCount} треков
+                      </p>
+                    </div>
+                  </div>
                 ))}
+              </div>
+            ) : searchResults.length > 0 || playlistResults.length > 0 ? (
+              <div className="m3-section" style={{ gap: 22 }}>
+                {searchCategory === 'all' && playlistResults.length > 0 && (
+                  <div className="m3-section" style={{ gap: 12 }}>
+                    <h2 className="m3-section-title">Плейлисты (SoundCloud & Spotify)</h2>
+                    <div className="playlists-grid">
+                      {playlistResults.slice(0, 6).map((pl) => (
+                        <div
+                          key={pl.id}
+                          className="playlist-card"
+                          onClick={async () => {
+                            let tracks = pl.tracks || [];
+                            if (tracks.length === 0 && pl.provider === 'spotify') {
+                              showToast(`Загружаем «${pl.title}»...`);
+                              tracks = await getSpotifyPlaylistTracks(pl.nativeId);
+                            } else if (tracks.length === 0 && pl.permalinkUrl) {
+                              showToast(`Загружаем «${pl.title}»...`);
+                              const resolved = await resolveSoundCloudUrl(pl.permalinkUrl, scClientId);
+                              tracks = resolved.tracks || [];
+                            }
+                            if (tracks.length > 0) {
+                              setQueue(tracks);
+                              setQueueIndex(0);
+                              startPlayback(tracks[0]);
+                              showToast(`Играет: ${pl.title}`);
+                            } else {
+                              showToast('Нет доступных треков');
+                            }
+                          }}
+                        >
+                          <div className="playlist-card-art">
+                            {pl.artwork ? (
+                              <img src={pl.artwork} alt={pl.title} loading="lazy" />
+                            ) : (
+                              <div className="m3-art-placeholder">
+                                <Icon name="queue_music" size={30} />
+                              </div>
+                            )}
+                            <span
+                              className="m3-provider-badge"
+                              style={{ ['--badge-color' as string]: PROVIDER_META[pl.provider].color }}
+                            >
+                              {PROVIDER_META[pl.provider].short}
+                            </span>
+                          </div>
+                          <div>
+                            <h3 className="playlist-card-title">{pl.title}</h3>
+                            <p className="playlist-card-sub">
+                              {pl.author} · {pl.trackCount} треков
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {searchResults.length > 0 && (
+                  <div className="m3-tracks-list">
+                    {searchResults.map((track, idx) => (
+                      <TrackRow
+                        key={track.id}
+                        track={track}
+                        index={idx}
+                        isActive={currentTrack?.id === track.id}
+                        isPlaying={isPlaying}
+                        isLiked={likedIds.has(track.id)}
+                        onPlay={() => playTrackFromList(track, searchResults)}
+                        onToggleLike={() => handleToggleLike(track)}
+                        onAddToQueue={() => handleAddToQueue(track)}
+                      />
+                    ))}
+                  </div>
+                )}
               </div>
             ) : (
               !searching && (
@@ -1739,7 +1960,7 @@ export default function App() {
 
         {/* FULL CATEGORIZED SETTINGS & PLUS TAB */}
         {activeTab === 'sources' && user && (
-          <SettingsView
+            <SettingsView
             user={user}
             syncing={syncing}
             likedCount={likedTracks.length}
@@ -1749,6 +1970,11 @@ export default function App() {
             dynamicColorEnabled={dynamicColorEnabled}
             snowEnabled={snowEnabled}
             wavyBarEnabled={wavyBarEnabled}
+            animationsEnabled={animationsEnabled}
+            bgImageUrl={bgImageUrl}
+            bgBlur={bgBlur}
+            bgOpacity={bgOpacity}
+            playbackRate={playbackRate}
             autoplayEnabled={autoplayEnabled}
             spotifyBridgeEnabled={spotifyBridgeEnabled}
             volume={volume}
@@ -1766,6 +1992,11 @@ export default function App() {
             onDynamicColor={setDynamicColorEnabled}
             onSnow={setSnowEnabled}
             onWavyBar={setWavyBarEnabled}
+            onAnimations={setAnimationsEnabled}
+            onBgImageUrl={setBgImageUrl}
+            onBgBlur={setBgBlur}
+            onBgOpacity={setBgOpacity}
+            onPlaybackRate={setPlaybackRate}
             onAutoplay={setAutoplayEnabled}
             onSpotifyBridge={setSpotifyBridgeEnabled}
             onVolumeChange={handleVolumeChange}
@@ -1781,9 +2012,10 @@ export default function App() {
         {/* PROFILE TAB */}
         {activeTab === 'profile' && user && (
           <ProfileView
-            user={user}
-            likedTracks={likedTracks}
-            recentTracks={recentTracks}
+            user={viewingProfile ? viewingProfile.user : user}
+            isOwnProfile={!viewingProfile || viewingProfile.user.id === user.id}
+            likedTracks={viewingProfile ? viewingProfile.likes : likedTracks}
+            recentTracks={viewingProfile ? viewingProfile.recent : recentTracks}
             currentTrack={currentTrack}
             isPlaying={isPlaying}
             likedIds={likedIds}
@@ -1791,6 +2023,10 @@ export default function App() {
             onToggleLike={handleToggleLike}
             onAddToQueue={handleAddToQueue}
             onOpenSettings={() => setActiveTab('sources')}
+            onBack={() => {
+              setViewingProfile(null);
+              setActiveTab('social');
+            }}
           />
         )}
 
@@ -1870,6 +2106,20 @@ export default function App() {
                 currentUser={user}
                 myPlays={recentTracks.length}
                 myLikes={likedTracks.length}
+                onOpenUser={async (userId) => {
+                  if (user && userId === user.id) {
+                    setViewingProfile(null);
+                    setActiveTab('profile');
+                    return;
+                  }
+                  try {
+                    const data = await fetchPublicProfile(userId);
+                    setViewingProfile(data);
+                    setActiveTab('profile');
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : 'Не удалось открыть профиль');
+                  }
+                }}
               />
             </section>
           </div>
@@ -2055,9 +2305,43 @@ export default function App() {
                   </div>
                 </div>
 
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    className="m3-input"
+                    placeholder="Поиск пользователя..."
+                    value={adminUserSearch}
+                    onChange={(e) => setAdminUserSearch(e.target.value)}
+                    style={{ height: 38, flex: 1, minWidth: 160 }}
+                  />
+                  <button
+                    className="m3-btn-outlined"
+                    style={{ height: 38, padding: '0 14px', fontSize: 12.5 }}
+                    onClick={async () => {
+                      try {
+                        await clearAdminChat();
+                        setChatMessages([]);
+                        showToast('Общий чат очищен');
+                      } catch (err) {
+                        showToast(err instanceof Error ? err.message : 'Ошибка очистки чата');
+                      }
+                    }}
+                  >
+                    <Icon name="cleaning_services" size={16} />
+                    Очистить чат
+                  </button>
+                </div>
+
                 <div className="admin-users-list">
                   {adminData?.users && adminData.users.length > 0 ? (
-                    adminData.users.map((u) => (
+                    adminData.users
+                      .filter(
+                        (u) =>
+                          !adminUserSearch.trim() ||
+                          u.name.toLowerCase().includes(adminUserSearch.trim().toLowerCase()) ||
+                          u.email.toLowerCase().includes(adminUserSearch.trim().toLowerCase())
+                      )
+                      .map((u) => (
                       <div key={u.id} className="admin-user-row">
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                           <span className="m3-avatar" style={{ backgroundColor: u.avatarColor }}>
@@ -2197,18 +2481,35 @@ export default function App() {
                         <span style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
                           {k.days} дн. · {k.usedBy ? `Использован: ${k.usedBy}` : 'Свободен'}
                         </span>
-                        {!k.usedBy && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          {!k.usedBy && (
+                            <button
+                              className="m3-icon-btn small"
+                              title="Скопировать ключ"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(k.code);
+                                showToast('Ключ скопирован');
+                              }}
+                            >
+                              <Icon name="content_copy" size={16} />
+                            </button>
+                          )}
                           <button
                             className="m3-icon-btn small"
-                            title="Скопировать ключ"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(k.code);
-                              showToast('Ключ скопирован');
+                            title="Удалить ключ"
+                            onClick={async () => {
+                              try {
+                                await deleteAdminPlusKey(k.id);
+                                setAdminPlusKeys((prev) => prev.filter((item) => item.id !== k.id));
+                                showToast('Ключ удалён');
+                              } catch (err) {
+                                showToast(err instanceof Error ? err.message : 'Ошибка удаления');
+                              }
                             }}
                           >
-                            <Icon name="content_copy" size={16} />
+                            <Icon name="delete" size={16} />
                           </button>
-                        )}
+                        </div>
                       </div>
                     ))
                   ) : (
@@ -2604,19 +2905,19 @@ export default function App() {
             <div className="cmd-provider-pills">
               <button
                 className={`cmd-provider-dot-btn ${searchPlatform === 'all' || searchPlatform === 'soundcloud' ? 'active' : ''}`}
-                style={{ background: 'rgba(255, 85, 0, 0.2)', color: '#FF5500' }}
+                style={{ background: 'rgba(255, 85, 0, 0.14)', padding: 5 }}
                 title="SoundCloud"
                 onClick={() => setSearchPlatform((p) => (p === 'soundcloud' ? 'all' : 'soundcloud'))}
               >
-                <Icon name="cloud" filled size={16} />
+                <img src="/soundcloud-icon.png" alt="SoundCloud" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
               </button>
               <button
                 className={`cmd-provider-dot-btn ${searchPlatform === 'all' || searchPlatform === 'spotify' ? 'active' : ''}`}
-                style={{ background: 'rgba(29, 185, 84, 0.2)', color: '#1DB954' }}
+                style={{ background: 'rgba(29, 185, 84, 0.14)', padding: 4 }}
                 title="Spotify"
                 onClick={() => setSearchPlatform((p) => (p === 'spotify' ? 'all' : 'spotify'))}
               >
-                <Icon name="graphic_eq" size={16} />
+                <img src="/spotify-icon.png" alt="Spotify" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
               </button>
             </div>
             <button

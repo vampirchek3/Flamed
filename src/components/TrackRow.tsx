@@ -69,11 +69,20 @@ export const TrackRow: React.FC<TrackRowProps> = ({
       <div className="m3-track-row-info">
         <span className="m3-track-row-title">{track.title}</span>
         <span className="m3-track-row-artist">
-          <span
-            className="m3-provider-dot"
-            style={{ backgroundColor: provider.color }}
-            title={provider.name}
-          />
+          {track.provider === 'soundcloud' || track.provider === 'spotify' ? (
+            <img
+              src={track.provider === 'soundcloud' ? '/soundcloud-icon.png' : '/spotify-icon.png'}
+              alt={provider.name}
+              className="m3-provider-mini-icon"
+              title={provider.name}
+            />
+          ) : (
+            <span
+              className="m3-provider-dot"
+              style={{ backgroundColor: provider.color }}
+              title={provider.name}
+            />
+          )}
           {track.artist}
         </span>
       </div>
